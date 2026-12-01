@@ -66,9 +66,20 @@ enum ErrorCode: string
     case CallsNotAllowedForTransfer       = 'CALLS_NOT_ALLOWED_FOR_TRANSFER';
     case ContractCallsUnsupportedOnNetwork = 'CONTRACT_CALLS_UNSUPPORTED_ON_NETWORK';
     /**
+     * Transaction estimate with `full: true` on a network other than Bitcoin, Litecoin,
+     * Bitcoin Cash or Dogecoin, or a type other than `native` (HTTP 400).
+     */
+    case FullEstimateUnsupported          = 'FULL_ESTIMATE_UNSUPPORTED';
+    /** Transaction estimate with both `full: true` and `value` - with `full` the estimate returns the value (HTTP 400). */
+    case ValueNotAllowedWithFull          = 'VALUE_NOT_ALLOWED_WITH_FULL';
+    /**
      * Transaction estimate or sign of a token transfer: `from_address` holds less of the
      * token than `value` (HTTP 400). Execute reports it as
-     * `PREFLIGHT_FAILED: insufficient_balance`.
+     * `PREFLIGHT_FAILED: insufficient_balance`. On Bitcoin, Litecoin, Bitcoin Cash and
+     * Dogecoin the code carries amounts in base units; compare with `str_starts_with`:
+     * `INSUFFICIENT_BALANCE: spendable <n>, required <n> including fee <n>`
+     * (`spendable - fee` is the most the wallet can send) or, with `full`,
+     * `INSUFFICIENT_BALANCE: spendable <n>, fee <n>`.
      */
     case InsufficientBalance              = 'INSUFFICIENT_BALANCE';
     /**

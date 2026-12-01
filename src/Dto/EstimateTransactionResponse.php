@@ -25,6 +25,11 @@ namespace CryptoChief\Processing\Dto;
  *   - `energyFee`, `bandwidthFee`, `activationFee` - the gross burn with an empty
  *     pool; the three sum to `estimatedFee`. `activationFee` is set only for a
  *     native transfer to an address the chain has not seen yet.
+ *
+ * A full estimate (request `full: true`) also carries `value`, the amount to sign in
+ * base units (the spendable balance minus `estimatedFee`), and `sendable`, the same in
+ * the native coin; `required` is then the spendable balance itself. Both stay null
+ * otherwise.
  */
 final class EstimateTransactionResponse extends BaseDto
 {
@@ -50,5 +55,9 @@ final class EstimateTransactionResponse extends BaseDto
         public readonly ?string $bandwidthFee = null,
         /** TRON only: TRX for activating a previously unseen address (native transfers). */
         public readonly ?string $activationFee = null,
+        /** Full estimate only: the amount to sign, in base units. */
+        public readonly ?string $value = null,
+        /** Full estimate only: `value` in the native coin, human-readable. */
+        public readonly ?string $sendable = null,
     ) {}
 }

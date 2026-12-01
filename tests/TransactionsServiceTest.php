@@ -14,6 +14,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
@@ -231,6 +232,99 @@ final class TransactionsServiceTest extends TestCase
             self::assertSame('CONTRACT_ESTIMATE_UNSUPPORTED', $e->errorCode);
             self::assertSame(400, $e->httpStatus);
             self::assertStringContainsString('CONTRACT_ESTIMATE_UNSUPPORTED', $e->getMessage());
+        }
+    }
+
+    public function testEstimateFullSendsNoValueAndReadsSendable(): void
+    {
+        $captured = [];
+        $client = $this->client([new Response(200, [], json_encode([
+            'network' => 'BTC_MAINNET',
+            'chain_family' => 'BTC_UTXO',
+            'type' => 'native',
+            'from_address' => 'bc1qfrom',
+            'to_address' => 'bc1qto',
+            'estimated_fee' => '0.0000033',
+            'estimated_fee_fiat' => '0.302181',
+            'required' => '0.06644202',
+            'required_fiat' => '6084.095771',
+            'value' => '6643872',
+            'sendable' => '0.06643872',
+        ]) ?: '')], $captured);
+
+        $out = $client->transactions()->estimate(new EstimateTransactionRequest(
+            network: 'BTC_MAINNET',
+            fromAddress: 'bc1qfrom',
+            toAddress: 'bc1qto',
+            full: true,
+        ));
+
+        self::assertSame([
+            'network' => 'BTC_MAINNET',
+            'from_address' => 'bc1qfrom',
+            'type' => 'native',
+            'to_address' => 'bc1qto',
+            'full' => true,
+        ], $this->sentBody($captured));
+        self::assertSame('6643872', $out->value);
+        self::assertSame('0.06643872', $out->sendable);
+        self::assertSame('0.06644202', $out->required);
+    }
+
+    public function testEstimateWithoutFullSendsNoFullField(): void
+    {
+        $captured = [];
+        $client = $this->client([new Response(200, [], json_encode([
+            'network' => 'BTC_MAINNET',
+            'estimated_fee' => '0.0000033',
+            'required' => '0.0010033',
+        ]) ?: '')], $captured);
+
+        $out = $client->transactions()->estimate(new EstimateTransactionRequest(
+            network: 'BTC_MAINNET',
+            fromAddress: 'bc1qfrom',
+            toAddress: 'bc1qto',
+            value: '100000',
+        ));
+
+        self::assertArrayNotHasKey('full', $this->sentBody($captured));
+        self::assertNull($out->value);
+        self::assertNull($out->sendable);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function fullRefusals(): array
+    {
+        return [
+            'unsupported' => ['FULL_ESTIMATE_UNSUPPORTED', 'FULL_ESTIMATE_UNSUPPORTED'],
+            'value with full' => ['VALUE_NOT_ALLOWED_WITH_FULL', 'VALUE_NOT_ALLOWED_WITH_FULL'],
+            'insufficient' => ['INSUFFICIENT_BALANCE: spendable 400, fee 330', 'INSUFFICIENT_BALANCE'],
+        ];
+    }
+
+    #[DataProvider('fullRefusals')]
+    public function testEstimateFullRefusals(string $msg, string $code): void
+    {
+        $captured = [];
+        $client = $this->client([new Response(400, [], json_encode([
+            'ok' => false,
+            'error' => 'SERVICE_ERROR',
+            'msg' => $msg,
+        ]) ?: '')], $captured);
+
+        try {
+            $client->transactions()->estimate(new EstimateTransactionRequest(
+                network: 'BTC_MAINNET',
+                fromAddress: 'bc1qfrom',
+                toAddress: 'bc1qto',
+                full: true,
+            ));
+            self::fail('expected ApiException');
+        } catch (ApiException $e) {
+            self::assertTrue(str_starts_with($e->errorCode, $code), $e->errorCode);
+            self::assertSame(400, $e->httpStatus);
         }
     }
 
