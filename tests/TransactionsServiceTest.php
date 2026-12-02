@@ -326,7 +326,7 @@ final class TransactionsServiceTest extends TestCase
             self::fail('expected ApiException');
         } catch (ApiException $e) {
             self::assertSame($msg, $e->errorCode);
-            self::assertTrue(str_starts_with($e->errorCode, $code), $e->errorCode);
+            self::assertSame($code, explode(':', $e->errorCode, 2)[0]);
             self::assertSame(400, $e->httpStatus);
         }
     }
@@ -350,6 +350,10 @@ final class TransactionsServiceTest extends TestCase
             ));
             self::fail('expected ApiException');
         } catch (ApiException $e) {
+            /** @var array{request: RequestInterface} $entry */
+            $entry = $captured[0];
+            self::assertStringEndsWith('/v1/transaction/estimate', (string) $entry['request']->getUri());
+            self::assertSame('545', $this->sentBody($captured)['value']);
             self::assertSame(400, $e->httpStatus);
             self::assertSame($msg, $e->errorCode);
             self::assertSame('VALUE_BELOW_DUST_LIMIT', ErrorCode::ValueBelowDustLimit->value);
