@@ -6,8 +6,10 @@ namespace CryptoChief\Processing\Tests;
 
 use CryptoChief\Processing\Client;
 use CryptoChief\Processing\Dto\EstimateTransactionRequest;
+use CryptoChief\Processing\Dto\SignTransactionRequest;
 use CryptoChief\Processing\Dto\SolanaAccount;
 use CryptoChief\Processing\Dto\SolanaCallRequest;
+use CryptoChief\Processing\ErrorCode;
 use CryptoChief\Processing\Exception\ApiException;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Handler\MockHandler;
@@ -325,6 +327,64 @@ final class TransactionsServiceTest extends TestCase
         } catch (ApiException $e) {
             self::assertTrue(str_starts_with($e->errorCode, $code), $e->errorCode);
             self::assertSame(400, $e->httpStatus);
+        }
+    }
+
+    public function testEstimateValueBelowDustLimit(): void
+    {
+        $captured = [];
+        $msg = 'VALUE_BELOW_DUST_LIMIT: value 545, minimum 546';
+        $client = $this->client([new Response(400, [], json_encode([
+            'ok' => false,
+            'error' => 'SERVICE_ERROR',
+            'msg' => $msg,
+        ]) ?: '')], $captured);
+
+        try {
+            $client->transactions()->estimate(new EstimateTransactionRequest(
+                network: 'BTC_MAINNET',
+                fromAddress: 'bc1qfrom',
+                toAddress: 'bc1qto',
+                value: '545',
+            ));
+            self::fail('expected ApiException');
+        } catch (ApiException $e) {
+            self::assertSame(400, $e->httpStatus);
+            self::assertSame($msg, $e->errorCode);
+            self::assertSame('VALUE_BELOW_DUST_LIMIT', ErrorCode::ValueBelowDustLimit->value);
+            self::assertTrue(str_starts_with($e->errorCode, ErrorCode::ValueBelowDustLimit->value), $e->errorCode);
+            self::assertFalse($e->isRetryable());
+        }
+    }
+
+    public function testSignValueBelowDustLimit(): void
+    {
+        $captured = [];
+        $msg = 'VALUE_BELOW_DUST_LIMIT: value 99999, minimum 100000';
+        $client = $this->client([new Response(400, [], json_encode([
+            'ok' => false,
+            'error' => 'SERVICE_ERROR',
+            'msg' => $msg,
+        ]) ?: '')], $captured);
+
+        try {
+            $client->transactions()->sign(new SignTransactionRequest(
+                network: 'DOGECOIN_MAINNET',
+                fromAddress: 'DFrom',
+                type: 'native',
+                toAddress: 'DTo',
+                value: '99999',
+            ));
+            self::fail('expected ApiException');
+        } catch (ApiException $e) {
+            /** @var array{request: RequestInterface} $entry */
+            $entry = $captured[0];
+            self::assertStringEndsWith('/v1/transaction/signature', (string) $entry['request']->getUri());
+            self::assertSame('99999', $this->sentBody($captured)['value']);
+            self::assertSame(400, $e->httpStatus);
+            self::assertSame($msg, $e->errorCode);
+            self::assertTrue(str_starts_with($e->errorCode, ErrorCode::ValueBelowDustLimit->value), $e->errorCode);
+            self::assertFalse($e->isRetryable());
         }
     }
 

@@ -77,11 +77,23 @@ enum ErrorCode: string
      * token than `value` (HTTP 400). Execute reports it as
      * `PREFLIGHT_FAILED: insufficient_balance`. On Bitcoin, Litecoin, Bitcoin Cash and
      * Dogecoin the code carries amounts in base units; compare with `str_starts_with`:
-     * `INSUFFICIENT_BALANCE: spendable <n>, required <n> including fee <n>`
-     * (`spendable - fee` is the most the wallet can send) or, with `full`,
-     * `INSUFFICIENT_BALANCE: spendable <n>, fee <n>`.
+     * `INSUFFICIENT_BALANCE: spendable <n>, required <n> including fee <n>` when `value` plus
+     * the fee exceeds the spendable balance, or, with `full`,
+     * `INSUFFICIENT_BALANCE: spendable <n>, fee <n>` when the spendable balance does not cover
+     * the fee and the minimum output. A `full: true` estimate returns the exact maximum
+     * sendable amount in `value`.
      */
     case InsufficientBalance              = 'INSUFFICIENT_BALANCE';
+    /**
+     * Transaction estimate or sign on Bitcoin, Litecoin, Bitcoin Cash and Dogecoin (including
+     * testnets): `value` is below the network's minimum output - 546 base units on Bitcoin,
+     * Litecoin and Bitcoin Cash, 100000 on Dogecoin (HTTP 400). Nothing was signed. Sent as
+     * `VALUE_BELOW_DUST_LIMIT: value <n>, minimum <n>`; compare with `str_starts_with`. The
+     * bare code without a suffix also appears in `error_reason` on a `system_fail` payout (and
+     * its webhook) or a `failed` withdrawal: nothing was sent and the reserved funds are
+     * available again.
+     */
+    case ValueBelowDustLimit              = 'VALUE_BELOW_DUST_LIMIT';
     /**
      * EVM sign: the transaction reverted in simulation (HTTP 400). The contract's reason may
      * follow (`SIMULATION_REVERTED: <reason>`); compare with `str_starts_with`.
