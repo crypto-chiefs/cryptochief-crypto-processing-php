@@ -300,9 +300,9 @@ final class TransactionsServiceTest extends TestCase
     public static function fullRefusals(): array
     {
         return [
-            'unsupported' => ['FULL_ESTIMATE_UNSUPPORTED', 'FULL_ESTIMATE_UNSUPPORTED'],
-            'value with full' => ['VALUE_NOT_ALLOWED_WITH_FULL', 'VALUE_NOT_ALLOWED_WITH_FULL'],
-            'insufficient' => ['INSUFFICIENT_BALANCE: spendable 400, fee 330', 'INSUFFICIENT_BALANCE'],
+            'unsupported' => ['FULL_ESTIMATE_UNSUPPORTED', ErrorCode::FullEstimateUnsupported->value],
+            'value with full' => ['VALUE_NOT_ALLOWED_WITH_FULL', ErrorCode::ValueNotAllowedWithFull->value],
+            'insufficient' => ['INSUFFICIENT_BALANCE: spendable 400, fee 330', ErrorCode::InsufficientBalance->value],
         ];
     }
 
@@ -325,6 +325,7 @@ final class TransactionsServiceTest extends TestCase
             ));
             self::fail('expected ApiException');
         } catch (ApiException $e) {
+            self::assertSame($msg, $e->errorCode);
             self::assertTrue(str_starts_with($e->errorCode, $code), $e->errorCode);
             self::assertSame(400, $e->httpStatus);
         }

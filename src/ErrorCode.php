@@ -91,7 +91,8 @@ enum ErrorCode: string
      * `VALUE_BELOW_DUST_LIMIT: value <n>, minimum <n>`; compare with `str_starts_with`. The
      * bare code without a suffix also appears in `error_reason` on a `system_fail` payout (and
      * its webhook) or a `failed` withdrawal: nothing was sent and the reserved funds are
-     * available again.
+     * available again. Create a new payout with a new `order_id` (or a new withdrawal) for at
+     * least the minimum amount.
      */
     case ValueBelowDustLimit              = 'VALUE_BELOW_DUST_LIMIT';
     /**
