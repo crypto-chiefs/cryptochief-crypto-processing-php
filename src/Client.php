@@ -148,8 +148,8 @@ final class Client
     /**
      * Low-level signed request against an API path (e.g. `/v1/payout/estimate`).
      *
-     * Encodes the body to JSON, signs the bytes sent, retries HTTP 502, 503, 504 and network
-     * errors, returns the decoded JSON. Object members whose value is `null` are not sent;
+     * Encodes the body to JSON, signs the bytes sent, retries HTTP 502, 503, 504, a temporary 429
+     * and network errors, returns the decoded JSON. Object members whose value is `null` are not sent;
      * `null` sends an empty body. Reach for it directly only to hit an endpoint the SDK
      * doesn't model.
      *

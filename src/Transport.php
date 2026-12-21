@@ -19,9 +19,11 @@ use Psr\Http\Message\ResponseInterface;
  *
  * The body is encoded to JSON once and signed with HMAC v1 (`X-CC-Timestamp`, `X-CC-Nonce`,
  * `X-CC-Signature`) over the bytes sent. The headers are computed on every attempt. HTTP
- * 502, 503, 504 and network errors (no response, or a body that could not be read) retry
- * with exponential backoff + full jitter - except a response whose body is an order (`id` +
- * `status`), a settled business outcome. Every other status, 500 included, is not retried.
+ * 502, 503, 504, HTTP 429 with `X-CC-Original-Status` 502, 503 or 504 or with the code
+ * `PAYOUT_FUNDS_BUSY` or `FAILED_TO_*`, and network errors (no response, or a body that
+ * could not be read) retry with exponential backoff + full jitter - except a response whose
+ * body is an order (`id` + `status`), a settled business outcome. Every other status, 500
+ * included, is not retried.
  * `SIGNATURE_TIMESTAMP_OUT_OF_RANGE` with `server_time` sets the clock offset once and
  * resends the request immediately, outside the retry budget.
  */
@@ -29,8 +31,7 @@ final class Transport
 {
     private const MAX_RAW_IN_ERROR = 512;
 
-    /** HTTP statuses retried within the retry budget. */
-    private const RETRYABLE_STATUSES = [502, 503, 504];
+    private const HEADER_ORIGINAL_STATUS = 'X-CC-Original-Status';
 
     /**
      * An `Idempotency-Key` that can be sent as it is: printable ASCII with no space or tab
@@ -219,7 +220,7 @@ final class Transport
                 }
             }
 
-            $apiErr = self::parseApiError($status, $text);
+            $apiErr = self::parseApiError($status, $text, self::originalStatus($response));
             // Clock skew: set the offset from server_time and repeat once, without
             // backoff and outside the retry budget.
             if (
@@ -234,7 +235,7 @@ final class Transport
                 $repeatNow = true;
                 continue;
             }
-            if (in_array($status, self::RETRYABLE_STATUSES, true) && !self::isOrderBody($text)) {
+            if ($apiErr->isRetryable() && !self::isOrderBody($text)) {
                 $lastErr = $apiErr;
                 continue;
             }
@@ -319,8 +320,9 @@ final class Transport
      * `error.message`.
      *
      * `server_time` is read from the top level, then from `error.details.server_time`.
+     * `$originalStatus` is the value of `X-CC-Original-Status`, see {@see self::originalStatus()}.
      */
-    public static function parseApiError(int $status, string $body): ApiException
+    public static function parseApiError(int $status, string $body, ?int $originalStatus = null): ApiException
     {
         $env = [];
         if ($body !== '') {
@@ -348,7 +350,7 @@ final class Transport
             $message = self::nonEmptyString($env['error']['message'] ?? null);
             $serverTime ??= self::unixSeconds($details['server_time'] ?? null);
 
-            return new ApiException($code, $status, $message, $body, $serverTime);
+            return new ApiException($code, $status, $message, $body, $serverTime, $originalStatus);
         }
 
         $msg = self::nonEmptyString($env['msg'] ?? null);
@@ -360,7 +362,15 @@ final class Transport
 
         $message = $msg ?? $err;
 
-        return new ApiException($code, $status, $message, $body, $serverTime);
+        return new ApiException($code, $status, $message, $body, $serverTime, $originalStatus);
+    }
+
+    /** `X-CC-Original-Status` as a three-digit status; a missing or malformed value gives null. */
+    private static function originalStatus(ResponseInterface $response): ?int
+    {
+        $value = trim($response->getHeaderLine(self::HEADER_ORIGINAL_STATUS));
+
+        return preg_match('/^\d{3}$/', $value) === 1 ? (int) $value : null;
     }
 
     private static function nonEmptyString(mixed $value): ?string

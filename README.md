@@ -99,7 +99,7 @@ when the total exceeds your balance partway through. Max 50 items per call.
 
 Batch estimate and execute items expose `httpStatus` from `http_status`: the HTTP status
 the item would receive as a single request. It is `null` when the field is absent,
-including on successful items. `$row->isRetryable()` is true only for `httpStatus === 502`.
+including on successful items. `$row->isRetryable()` is true for `httpStatus` 502 and 429.
 Re-send those items; for execute, keep the same `orderId`.
 
 ## Accept payments (pay-ins / invoices)
@@ -536,9 +536,11 @@ relayed from an upstream service marks `error` as `SERVICE_ERROR` and puts the c
 directly comparable. `getMessage()` keeps the sentence, `$raw` the untouched body and
 `$serverTime` the `server_time` of `SIGNATURE_TIMESTAMP_OUT_OF_RANGE`.
 
-The client retries HTTP 502, 503, 504 and network errors (no response, or a body that could
+The client retries HTTP 502, 503, 504, HTTP 429 whose `$e->originalStatus` (header
+`X-CC-Original-Status`) is 502, 503 or 504 or whose code is `PAYOUT_FUNDS_BUSY` or starts
+with `FAILED_TO_`, and network errors (no response, or a body that could
 not be read), up to `retries` times with exponential backoff and full jitter. Every other
-status, 500 and 4xx included, surfaces immediately. `$e->isRetryable()` follows the same
+status, 500 and the other 4xx included, surfaces immediately. `$e->isRetryable()` follows the same
 rule. Two exceptions: one resend after `SIGNATURE_TIMESTAMP_OUT_OF_RANGE` (see
 [Request signing](#request-signing)), and no retry for a response whose body is an order
 (`id` + `status`) — a settled business outcome the energy/native services recover.
@@ -718,7 +720,7 @@ $client = new Client(
     apiKey:        'K',
     baseUrl:       Client::DEFAULT_BASE_URL,    // override for staging
     userAgent:     'my-app/1.0',
-    retries:       3,                           // 502, 503, 504 and network errors
+    retries:       3,                           // 502, 503, 504, temporary 429 and network errors
     timeoutSec:    60.0,
     retryBaseMs:   200.0,
     retryMaxMs:    5000.0,

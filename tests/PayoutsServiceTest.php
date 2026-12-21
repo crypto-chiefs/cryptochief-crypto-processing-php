@@ -113,6 +113,7 @@ final class PayoutsServiceTest extends TestCase
             'canceled' => [408, false],
             'internal error' => [500, false],
             'temporary failure' => [502, true],
+            'busy' => [429, true],
             'unavailable' => [503, false],
             'timeout' => [504, false],
             'unknown' => [599, false],
@@ -120,7 +121,7 @@ final class PayoutsServiceTest extends TestCase
     }
 
     #[DataProvider('itemHttpStatuses')]
-    public function testBatchItemIsRetryableOnlyFor502(?int $httpStatus, bool $retryable): void
+    public function testBatchItemIsRetryableFor502And429(?int $httpStatus, bool $retryable): void
     {
         $item = new BatchItemResult(status: 'error', error: 'FAILED_TO_ESTIMATE_FEE', httpStatus: $httpStatus);
 

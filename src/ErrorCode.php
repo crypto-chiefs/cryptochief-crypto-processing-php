@@ -101,6 +101,10 @@ enum ErrorCode: string
      */
     case SimulationReverted               = 'SIMULATION_REVERTED';
     case NetworkError                     = 'NETWORK_ERROR';
+    /** HTTP 429: another request is using the funds of the wallet; repeat later. */
+    case PayoutFundsBusy                  = 'PAYOUT_FUNDS_BUSY';
+    /** HTTP 429: the funds held by active payouts could not be checked; repeat later. */
+    case FailedToFetchLockedFunds         = 'FAILED_TO_FETCH_LOCKED_FUNDS';
 
     /** The object does not exist OR is not this project's — deliberately indistinguishable. */
     case NotFound                         = 'NOT_FOUND';

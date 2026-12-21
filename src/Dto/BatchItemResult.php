@@ -16,10 +16,10 @@ final class BatchItemResult extends BaseDto
     ) {}
 
     /**
-     * True only for HTTP 502. Retry batch execute items with the same order_id.
+     * True for HTTP 502 and 429. Retry batch execute items with the same order_id.
      */
     public function isRetryable(): bool
     {
-        return $this->httpStatus === 502;
+        return $this->httpStatus === 502 || $this->httpStatus === 429;
     }
 }

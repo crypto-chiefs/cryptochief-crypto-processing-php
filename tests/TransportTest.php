@@ -688,6 +688,122 @@ final class TransportTest extends TestCase
         self::assertCount(2, $captured);
     }
 
+    public function testRetries429WithOriginalStatusHeader(): void
+    {
+        foreach ([502, 503, 504] as $original) {
+            /** @var array<int, array{request: RequestInterface}> $captured */
+            $captured = [];
+            $body = '{"ok":false,"error":"SERVICE_ERROR","msg":"BUSY"}';
+            $client = self::client([
+                new Response(429, ['X-CC-Original-Status' => (string) $original, 'Retry-After' => '1'], $body),
+                new Response(429, ['x-cc-original-status' => (string) $original], $body),
+                new Response(200, [], '{"ok":true}'),
+            ], $captured, retries: 3);
+
+            self::assertSame(['ok' => true], $client->request('/v1/payout/estimate', ['x' => 1]));
+            self::assertCount(3, $captured, (string) $original);
+        }
+
+        /** @var array<int, array{request: RequestInterface}> $captured */
+        $captured = [];
+        $responses = [];
+        for ($i = 0; $i < 4; $i++) {
+            $responses[] = new Response(429, ['X-CC-Original-Status' => '502'], '<html>busy</html>');
+        }
+        $responses[] = new Response(200, [], '{"ok":true}');
+        $client = self::client($responses, $captured, retries: 3);
+
+        try {
+            $client->request('/v1/payout/estimate', ['x' => 1]);
+            self::fail('expected ApiException');
+        } catch (ApiException $e) {
+            self::assertSame(429, $e->httpStatus);
+            self::assertSame(502, $e->originalStatus);
+            self::assertTrue($e->isRetryable());
+        }
+        self::assertCount(4, $captured);
+    }
+
+    public function testRetries429WithRetryableCode(): void
+    {
+        foreach (['PAYOUT_FUNDS_BUSY', 'FAILED_TO_FETCH_LOCKED_FUNDS'] as $code) {
+            /** @var array<int, array{request: RequestInterface}> $captured */
+            $captured = [];
+            $body = '{"ok":false,"error":"SERVICE_ERROR","msg":"' . $code . '"}';
+            $client = self::client([
+                new Response(429, [], $body),
+                new Response(429, [], $body),
+                new Response(200, [], '{"ok":true}'),
+            ], $captured, retries: 3);
+
+            self::assertSame(['ok' => true], $client->request('/v1/payout/estimate', ['x' => 1]));
+            self::assertCount(3, $captured, $code);
+
+            /** @var array<int, array{request: RequestInterface}> $captured */
+            $captured = [];
+            $client = self::client([
+                new Response(429, [], $body),
+                new Response(429, [], $body),
+                new Response(200, [], '{"ok":true}'),
+            ], $captured, retries: 1);
+            try {
+                $client->request('/v1/payout/estimate', ['x' => 1]);
+                self::fail('expected ApiException');
+            } catch (ApiException $e) {
+                self::assertSame($code, $e->errorCode);
+                self::assertNull($e->originalStatus);
+                self::assertTrue($e->isRetryable());
+            }
+            self::assertCount(2, $captured, $code);
+        }
+
+        self::assertSame(ErrorCode::PayoutFundsBusy->value, 'PAYOUT_FUNDS_BUSY');
+        self::assertSame(ErrorCode::FailedToFetchLockedFunds->value, 'FAILED_TO_FETCH_LOCKED_FUNDS');
+    }
+
+    public function testDoesNotRetryOtherLimitsAndMalformedHeaders(): void
+    {
+        $cases = [
+            '429 RATE_LIMITED' => [429, [], '{"ok":false,"error":"RATE_LIMITED","msg":"slow down"}', null],
+            '429 RESEND_TOO_SOON' => [429, [], '{"ok":false,"error":"RESEND_TOO_SOON","msg":"wait"}', null],
+            '429 rate limit with a 400 header' => [429, ['X-CC-Original-Status' => '400'], '{"ok":false,"error":"RATE_LIMITED"}', 400],
+            '422 with header 500' => [422, ['X-CC-Original-Status' => '500'], '{"ok":false,"error":"SERVICE_ERROR","msg":"X"}', 500],
+            '422 with header 502' => [422, ['X-CC-Original-Status' => '502'], '{"ok":false,"error":"SERVICE_ERROR","msg":"X"}', 502],
+            '429 header text' => [429, ['X-CC-Original-Status' => 'abc'], '{"ok":false,"error":"RATE_LIMITED"}', null],
+            '429 header empty' => [429, ['X-CC-Original-Status' => ''], '{"ok":false,"error":"RATE_LIMITED"}', null],
+            '429 header 5020' => [429, ['X-CC-Original-Status' => '5020'], '{"ok":false,"error":"RATE_LIMITED"}', null],
+            '429 header negative' => [429, ['X-CC-Original-Status' => '-502'], '{"ok":false,"error":"RATE_LIMITED"}', null],
+        ];
+        foreach ($cases as $name => [$status, $headers, $body, $original]) {
+            /** @var array<int, array{request: RequestInterface}> $captured */
+            $captured = [];
+            $client = self::client([
+                new Response($status, $headers, $body),
+                new Response(200, [], '{"ok":true}'),
+            ], $captured, retries: 3);
+
+            try {
+                $client->request('/v1/payout/estimate', ['x' => 1]);
+                self::fail('expected ApiException for ' . $name);
+            } catch (ApiException $e) {
+                self::assertSame($status, $e->httpStatus, $name);
+                self::assertSame($original, $e->originalStatus, $name);
+                self::assertFalse($e->isRetryable(), $name);
+            }
+            self::assertCount(1, $captured, $name);
+        }
+    }
+
+    public function testIsRetryableFor429(): void
+    {
+        self::assertTrue((new ApiException('X', 429, null, null, null, 503))->isRetryable());
+        self::assertTrue((new ApiException('PAYOUT_FUNDS_BUSY', 429))->isRetryable());
+        self::assertTrue((new ApiException('FAILED_TO_ANYTHING', 429))->isRetryable());
+        self::assertFalse((new ApiException('RATE_LIMITED', 429))->isRetryable());
+        self::assertFalse((new ApiException('PAYOUT_FUNDS_BUSY', 400))->isRetryable());
+        self::assertFalse((new ApiException('X', 500, null, null, null, 502))->isRetryable());
+    }
+
     /** isRetryable() is true exactly for the answers the transport retries. */
     public function testIsRetryableMatchesTheTransport(): void
     {

@@ -9,7 +9,7 @@ use CryptoChief\Processing\Exception\PollTimeoutException;
 
 /**
  * Synchronous polling helper used by the `waitFor` methods on each service. Fetch errors
- * for which `ApiException::isRetryable()` is true (HTTP 502, 503, 504 and network errors)
+ * for which `ApiException::isRetryable()` is true (HTTP 502, 503, 504, a temporary 429 and network errors)
  * are tolerated and retried on the next tick; other errors propagate immediately. On
  * timeout a `PollTimeoutException` carrying the last observed state is raised.
  */
